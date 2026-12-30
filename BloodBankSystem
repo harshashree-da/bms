@@ -1,0 +1,450 @@
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+
+/** Main class: menu and coordination. */
+public class BloodBankSystem implements BloodOperations {
+    private final Scanner scanner = new Scanner(System.in);
+    private final List<Donor> donors = new ArrayList<Donor>();
+    private final Map<BloodGroup, BloodStock> inventory =
+            new EnumMap<BloodGroup, BloodStock>(BloodGroup.class);
+    private int nextDonorId = 101;
+    private boolean running = true;
+
+    public BloodBankSystem() {
+        for (BloodGroup group : BloodGroup.values()) {
+            inventory.put(group, new BloodStock(group, 5)); // opening stock
+        }
+        // Sample donor created with the parameterized constructor
+        donors.add(new Donor(nextDonorId++, "Asha Rao", BloodGroup.A_POS, 22, "9876543210"));
+    }
+
+    public static void main(String[] args) {
+        BloodBankSystem system = new BloodBankSystem();
+        while (system.running) {
+            system.showMenu();
+            system.handleMenuChoice(system.readInt("Enter choice: "));
+        }
+    }
+
+    public void showMenu() {
+        System.out.println("\n===== BLOOD BANK MANAGEMENT SYSTEM =====");
+        System.out.println(" 1. Add donor");
+        System.out.println(" 2. Display donors");
+        System.out.println(" 3. Donate blood");
+        System.out.println(" 4. Issue blood");
+        System.out.println(" 5. Check availability");
+        System.out.println(" 6. Display stock");
+        System.out.println(" 7. Update stock and generate report (threads)");
+        System.out.println(" 8. OOP concepts demo");
+        System.out.println(" 0. Exit");
+    }
+
+    public void handleMenuChoice(int choice) {
+        BloodOperations operations = this; // interface reference
+        switch (choice) {
+            case 1:
+                addDonor();
+                break;
+            case 2:
+                displayDonors();
+                break;
+            case 3:
+                operations.donateBlood();
+                break;
+            case 4:
+                operations.issueBlood();
+                break;
+            case 5:
+                checkAvailability();
+                break;
+            case 6:
+                displayStock();
+                break;
+            case 7:
+                updateStock();
+                break;
+            case 8:
+                demonstrateConcepts();
+                break;
+            case 0:
+                running = false;
+                System.out.println("Thank you. Goodbye!");
+                break;
+            default:
+                System.out.println("Invalid choice. Try again.");
+        }
+    }
+
+    public void addDonor() {
+        Donor donor = new Donor(); // default constructor
+        String name = readText("Name: ");
+        while (!name.matches("[A-Za-z .]+")) {
+            name = readText("Use letters only. Name: ");
+        }
+        int age = readInt("Age (18-65): ");
+        if (age < 18 || age > 65) {
+            System.out.println("Donor not eligible: age must be 18 to 65.");
+            return;
+        }
+        String contact = readText("Contact number (10 digits): ");
+        while (!contact.matches("\\d{10}")) {
+            contact = readText("Enter exactly 10 digits: ");
+        }
+        donor.setName(name);
+        donor.setAge(age);
+        donor.setContact(contact);
+        donor.setBloodGroup(readBloodGroup());
+        donor.setDonorId(nextDonorId++);
+        donors.add(donor);
+        System.out.println("Donor added with ID " + donor.getDonorId());
+    }
+
+    public void displayDonors() {
+        System.out.println("\n--- Donor List (" + donors.size() + ") ---");
+        for (Person person : donors) {   // parent reference, child object
+            person.displayDetails();     // Donor's version runs
+        }
+    }
+
+    @Override
+    public void donateBlood() {
+        int id = readInt("Donor ID: ");
+        for (Donor donor : donors) {
+            if (donor.getDonorId() == id) {
+                BloodStock stock = inventory.get(donor.getBloodGroup());
+                stock.addUnits(1); // one donation = one unit
+                System.out.println("1 unit of " + donor.getBloodGroup()
+                        + " received. Stock: " + stock.getUnits());
+                return;
+            }
+        }
+        System.out.println("No donor with ID " + id + ". Add the donor first.");
+    }
+
+    @Override
+    public void issueBlood() {
+        BloodStock stock = inventory.get(readBloodGroup());
+        int requested = readPositiveInt("Units required: ");
+        try {
+            stock.removeUnits(requested); // calls validateStock()
+            System.out.println("Issued " + requested + " unit(s). Remaining: " + stock.getUnits());
+        } catch (InsufficientBloodException e) {
+            System.out.println("ERROR: " + e.getMessage());
+        } finally {
+            System.out.println("Issue request processed.");
+        }
+    }
+
+    public void checkAvailability() {
+        BloodStock stock = inventory.get(readBloodGroup());
+        int requested = readPositiveInt("Units required: ");
+        try {
+            stock.validateStock(requested);
+            System.out.println("Available. Current stock: " + stock.getUnits());
+        } catch (InsufficientBloodException e) {
+            System.out.println("NOT AVAILABLE: " + e.getMessage());
+        } finally {
+            System.out.println("Availability check completed.");
+        }
+    }
+
+    public void displayStock() {
+        System.out.println("\n--- Current Stock ---");
+        for (BloodStock stock : inventory.values()) {
+            System.out.printf("%-6s : %d units%n", stock.getBloodGroup(), stock.getUnits());
+        }
+    }
+
+    /** Updates stock and prints the report in parallel. */
+    public void updateStock() {
+        BloodStock stock = inventory.get(readBloodGroup());
+        int units = readPositiveInt("Units to add: ");
+        while (units > 20) {
+            units = readPositiveInt("Maximum 20 at a time. Units to add: ");
+        }
+        Thread stockUpdateThread =
+                new Thread(new StockUpdateTask(stock, units), "stockUpdateThread");
+        Thread reportGenerationThread =
+                new Thread(new ReportTask(inventory.values()), "reportGenerationThread");
+        stockUpdateThread.start();
+        reportGenerationThread.start();
+        try {
+            stockUpdateThread.join();      // wait before showing the menu again
+            reportGenerationThread.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        System.out.println("Both threads finished.");
+        displayStock();
+    }
+
+    /** Shows constructors, overriding and autoboxing in one place. */
+    public void demonstrateConcepts() {
+        System.out.println("\n1) Default constructors:");
+        Person first = new Donor();   // not saved in the donor list
+        first.displayDetails();
+        BloodStock empty = new BloodStock();
+        System.out.println(empty.getBloodGroup() + " : " + empty.getUnits() + " units");
+
+        System.out.println("\n2) Parameterized constructor, parent reference:");
+        Person second = new Donor(999, "Demo Donor", BloodGroup.B_POS, 30, "9000000000");
+        second.displayDetails();
+
+        System.out.println("\n3) Autoboxing and unboxing:");
+        Integer boxed = 10;          // autoboxing
+        int plain = boxed + 5;       // unboxing
+        Double percentage = 75.5;    // autoboxing
+        System.out.println("Integer " + boxed + ", int " + plain + ", Double " + percentage);
+    }
+
+    // ----- input helpers -----
+
+    private String readText(String prompt) {
+        System.out.print(prompt);
+        if (!scanner.hasNextLine()) {
+            System.out.println("\nInput closed. Exiting.");
+            System.exit(0);
+        }
+        return scanner.nextLine().trim();
+    }
+
+    private int readInt(String prompt) {
+        while (true) {
+            try {
+                return Integer.parseInt(readText(prompt));
+            } catch (NumberFormatException e) {
+                System.out.println("Please enter a whole number.");
+            }
+        }
+    }
+
+    private int readPositiveInt(String prompt) {
+        int value = readInt(prompt);
+        while (value <= 0) {
+            value = readInt("Must be more than 0. " + prompt);
+        }
+        return value;
+    }
+
+    private BloodGroup readBloodGroup() {
+        BloodGroup[] groups = BloodGroup.values();
+        for (int i = 0; i < groups.length; i++) {
+            System.out.print((i + 1) + "." + groups[i] + "  ");
+        }
+        System.out.println();
+        int choice = readInt("Select blood group: ");
+        while (choice < 1 || choice > groups.length) {
+            choice = readInt("Choose 1 to " + groups.length + ": ");
+        }
+        return groups[choice - 1];
+    }
+}
+
+/** Core operations of a blood bank (Module 3: interface). */
+interface BloodOperations {
+    void donateBlood();
+
+    void issueBlood();
+}
+
+/** The fixed set of blood groups handled by the bank (Module 5: enum). */
+enum BloodGroup {
+    A_POS, B_POS, O_POS, AB_POS
+}
+
+/** Base class holding the details common to any person (Module 3: inheritance). */
+class Person {
+    protected String name;
+    protected String contact;
+
+    /** Default constructor. */
+    public Person() {
+        this("Unknown", "Not given");
+    }
+
+    /** Parameterized constructor. */
+    public Person(String name, String contact) {
+        this.name = name;
+        this.contact = contact;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setContact(String contact) {
+        this.contact = contact;
+    }
+
+    /** Overridden by subclasses. */
+    public void displayDetails() {
+        System.out.println("Name: " + name + " | Contact: " + contact);
+    }
+}
+
+/** A blood donor. Donor IS-A Person. */
+class Donor extends Person {
+    private int donorId;
+    private int age;
+    private BloodGroup bloodGroup;
+
+    /** Default constructor: fields are filled later through setters. */
+    public Donor() {
+        super();
+    }
+
+    /** Parameterized constructor. */
+    public Donor(int donorId, String name, BloodGroup bloodGroup, int age, String contact) {
+        super(name, contact);
+        this.donorId = donorId;
+        this.bloodGroup = bloodGroup;
+        this.age = age;
+    }
+
+    public int getDonorId() {
+        return donorId;
+    }
+
+    public BloodGroup getBloodGroup() {
+        return bloodGroup;
+    }
+
+    public void setDonorId(int donorId) {
+        this.donorId = donorId;
+    }
+
+    public void setAge(int age) {
+        this.age = age;
+    }
+
+    public void setBloodGroup(BloodGroup bloodGroup) {
+        this.bloodGroup = bloodGroup;
+    }
+
+    /** Method overriding (runtime polymorphism). */
+    @Override
+    public void displayDetails() {
+        System.out.println("ID: " + donorId + " | Name: " + name + " | Group: " + bloodGroup
+                + " | Age: " + age + " | Contact: " + contact);
+    }
+}
+
+/**
+ * Stock of one blood group. Methods are synchronized because more than
+ * one thread may use the same object.
+ */
+class BloodStock {
+    private BloodGroup bloodGroup;
+    private Integer units; // wrapper class
+
+    /** Default constructor. */
+    public BloodStock() {
+        this(BloodGroup.O_POS, 0);
+    }
+
+    /** Parameterized constructor. */
+    public BloodStock(BloodGroup bloodGroup, int units) {
+        this.bloodGroup = bloodGroup;
+        this.units = units; // autoboxing: int -> Integer
+    }
+
+    public BloodGroup getBloodGroup() {
+        return bloodGroup;
+    }
+
+    public synchronized int getUnits() {
+        return units; // unboxing: Integer -> int
+    }
+
+    public synchronized void addUnits(int quantity) {
+        units = units + quantity; // unbox, add, box again
+    }
+
+    /** Throws if the requested units are more than the stock. */
+    public synchronized void validateStock(int requestedUnits) throws InsufficientBloodException {
+        if (requestedUnits > units) {
+            throw new InsufficientBloodException("Insufficient " + bloodGroup + " blood. Requested: "
+                    + requestedUnits + ", Available: " + units);
+        }
+    }
+
+    /** Checks and reduces in one locked step, so stock can never go negative. */
+    public synchronized void removeUnits(int quantity) throws InsufficientBloodException {
+        validateStock(quantity);
+        units -= quantity;
+    }
+}
+
+/** Custom checked exception (Module 4). */
+class InsufficientBloodException extends Exception {
+    private static final long serialVersionUID = 1L;
+
+    public InsufficientBloodException(String message) {
+        super(message);
+    }
+}
+
+/** Adds units one at a time. Runs on stockUpdateThread. */
+class StockUpdateTask implements Runnable {
+    private final BloodStock stock;
+    private final int units;
+
+    public StockUpdateTask(BloodStock stock, int units) {
+        this.stock = stock;
+        this.units = units;
+    }
+
+    @Override
+    public void run() {
+        try {
+            for (int i = 1; i <= units; i++) {
+                stock.addUnits(1);
+                System.out.println("[" + Thread.currentThread().getName() + "] Added unit " + i
+                        + " to " + stock.getBloodGroup() + ", now " + stock.getUnits());
+                Thread.sleep(300);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
+
+/** Prints the stock summary. Runs on reportGenerationThread. */
+class ReportTask implements Runnable {
+    private static final int LOW_STOCK_LIMIT = 3;
+    private final Collection<BloodStock> stocks;
+
+    public ReportTask(Collection<BloodStock> stocks) {
+        this.stocks = stocks;
+    }
+
+    @Override
+    public void run() {
+        // Take one snapshot first, so the percentages add up to 100
+        // even while the other thread is changing the stock.
+        Map<BloodGroup, Integer> snapshot = new LinkedHashMap<BloodGroup, Integer>();
+        int total = 0;
+        for (BloodStock stock : stocks) {
+            snapshot.put(stock.getBloodGroup(), stock.getUnits());           // autoboxing
+            total += stock.getUnits();
+        }
+        try {
+            for (Map.Entry<BloodGroup, Integer> entry : snapshot.entrySet()) {
+                Integer units = entry.getValue();
+                Double availabilityPercentage = total == 0 ? 0.0 : units * 100.0 / total;
+                String alert = units < LOW_STOCK_LIMIT ? "  << LOW STOCK" : "";      // unboxing
+                System.out.printf("[%s] %-6s : %3d units (%5.1f%%)%s%n",
+                        Thread.currentThread().getName(), entry.getKey(), units,
+                        availabilityPercentage, alert);
+                Thread.sleep(300);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}
