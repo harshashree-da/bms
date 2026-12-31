@@ -8,7 +8,7 @@ import java.util.Scanner;
 
 /** Main class: menu and coordination. */
 public class BloodBankSystem implements BloodOperations {
-    private final Scanner scanner = new Scanner(System.in);
+    private final Scanner scanner = new Scanner(System.in); 
     private final List<Donor> donors = new ArrayList<Donor>();
     private final Map<BloodGroup, BloodStock> inventory =
             new EnumMap<BloodGroup, BloodStock>(BloodGroup.class);
